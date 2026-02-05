@@ -2,7 +2,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from contextlib import contextmanager
 
-from processor import Pipeline, FrameFilter
+from processor import Pipeline
 from utils import DisplayMode
 from camera import CameraConfig, Camera
 
@@ -22,6 +22,7 @@ class Channel:
             sig_calc, 
             sig_record,
             sig_save_subimage,
+            sig_show_calc,
             display_mode_queue: Queue, 
             processor_queue: Queue, 
             cam_config_queue: Queue, 
@@ -31,6 +32,7 @@ class Channel:
         self._sig_calc = sig_calc
         self._sig_record = sig_record
         self._sig_save_subimage = sig_save_subimage
+        self._sig_show_calc = sig_show_calc
         self._display_mode_queue = display_mode_queue
         self._processor_queue = processor_queue
         self._cam_config_queue = cam_config_queue
@@ -45,6 +47,7 @@ class Channel:
         sig_calc = mp.Event()
         sig_record = mp.Event()
         sig_save_subimage = mp.Event()
+        sig_show_calc = mp.Event()
         display_mode_queue = Queue(maxsize=1)
         processor_queue = Queue(maxsize=1)
         cam_config_queue = Queue(maxsize=1)
@@ -56,6 +59,7 @@ class Channel:
             sig_calc, 
             sig_record, 
             sig_save_subimage,
+            sig_show_calc,
             display_mode_queue, 
             processor_queue, 
             cam_config_queue, 
@@ -66,7 +70,7 @@ class Channel:
     def recv_filters(self) -> Pipeline:
         return self._processor_queue.get(block=False)
 
-    def send_filters(self, *filters: FrameFilter) -> None:
+    def send_filters(self, filters: Pipeline) -> None:
         self._processor_queue.put(filters)
 
     def recv_display_mode(self) -> DisplayMode:
@@ -80,6 +84,12 @@ class Channel:
 
     def should_terminate(self) -> bool:
         return self._sig_term.is_set()
+    
+    def show_calculation(self) -> None:
+        self._sig_show_calc.set()
+
+    def should_show_calc(self) -> bool:
+        return self._sig_show_calc.is_set()
 
     def calculate(self) -> None:
         self._sig_calc.set()
@@ -139,5 +149,6 @@ def except_process(err_msg: str, channel: Channel):
     try:
         yield
     except Exception:
+        print(err_msg)
         channel.exit_msg = ExitMsg(False, err_msg)
         raise

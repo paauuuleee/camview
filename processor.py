@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import TypeAlias, Callable
 
+import utils
 from utils import Frame
 
 import cv2
@@ -56,7 +57,7 @@ class ProcessFilter:
         return partial(median, ksize=ksize)
     
     def SUBSTRACT(camera_name: str) -> FrameFilter:
-        sub = cv2.imread(f"./config/{camera_name}.png")
+        sub = cv2.imread(f"./config/{camera_name}.png", cv2.IMREAD_GRAYSCALE)
         return partial(subtract, sub=sub)
     
     def CROP(width: int, height: int, offset_x: int, offset_y: int) -> FrameFilter:

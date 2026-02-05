@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from camera import Camera, CameraConfig
-from processor import Processor
+from processor import Processor, FrameFilter
 from context import Context
 from channel import Channel, ExitMsg, except_process
 import utils
@@ -10,9 +10,9 @@ from utils import Frame, FrameData, CaptureFormat, Capture, DisplayMode, DataRec
 from multiprocessing import Process
 import pygame
 import numpy
-import cv2
-import time
 import csv
+
+import traceback
 
 class Dispatch:
     def __init__(self, cam_name, process: Process, channel: Channel):
@@ -34,8 +34,8 @@ class Dispatch:
         self._process.join()
         return self._channel.exit_msg
 
-    def set_processor(self, processor: Processor) -> None:
-        self._channel.processor = processor
+    def set_filters(self, *filters: FrameFilter) -> None:
+        self._channel.send_filters(filters)
 
     def set_camera_config(self, config: CameraConfig) -> None:
         self._channel.send_camera_config(config)
@@ -45,6 +45,25 @@ class Dispatch:
     
     def set_display_mode(self, display_mode: DisplayMode) -> None:
         self._channel.send_display_mode(display_mode)
+
+    def calculate(self) -> None:
+        self._channel.calculate()
+
+    def record(self) -> None:
+        self._channel.calculate()
+        self._channel.record()
+
+    def stop_calculation(self) -> None:
+        self._channel.stop_calculation()
+
+    def stop_recording(self) -> None:
+        self._channel.stop_recording()
+    
+    def save_subimage(self) -> None:
+        self._channel.save_subimage()
+
+    def show_calculation(self) -> None:
+        self._channel.show_calculation()
 
     def is_alive(self) -> bool:
         return self._process.is_alive()
@@ -57,9 +76,6 @@ class Dispatch:
         return self._cam_name
 
 def dispatch(cam_name: str, channel: Channel, display: int, config: CameraConfig | None) -> None:
-    pygame.init()
-    pygame.display.set_caption(f"CamView")
-    screen = pygame.display.set_mode((1000, 800), display=display)
     context = Context.create()
     
     try:
@@ -71,13 +87,18 @@ def dispatch(cam_name: str, channel: Channel, display: int, config: CameraConfig
 
         if config is not None:
             camera.config = config
-        
+
+        pygame.init()
+        pygame.display.set_caption(f"CamView")
+        screen = pygame.display.set_mode((camera.config.width, camera.config.height), display=display)
+
         with except_process(f"Error during dispatch", channel):
             dispatch_run(screen, camera, channel)
         
-    except:
-        pass
+    except Exception as ex:
+        print(f"{ex}")
     finally:
+        camera.deinit()
         pygame.quit()
 
 def dispatch_run(screen: pygame.Surface, camera: Camera, channel: Channel) -> None:
@@ -87,17 +108,18 @@ def dispatch_run(screen: pygame.Surface, camera: Camera, channel: Channel) -> No
     processor = Processor.create()
     display_mode = DisplayMode.RGB
     
-    timer = HardwareTimer.create(1000, lambda fps: print(f"{fps:.1f}"))
+    timer = HardwareTimer.create(200, lambda fps: print(f"{fps:.1f}"))
     with except_raise():
         camera.begin()
 
     while not channel.should_terminate():
-        new_display_mode = sync_updates(channel, camera, display_mode, processor)
+        new_display_mode = sync_updates(channel, camera, processor)
         if new_display_mode is not None: display_mode = new_display_mode
 
         try:
             frame_data, capture = capture_next_frame(camera, processor)
         except Exception as ex:
+            traceback.print_exc()
             print(f"Capture Error: {ex}")
             continue
 
@@ -120,10 +142,14 @@ def dispatch_run(screen: pygame.Surface, camera: Camera, channel: Channel) -> No
                 file.flush()
         
         display_frame = get_display_frame(capture, display_mode)
-        display_frame = numpy.rot90(display_frame)
+        display_frame = numpy.rot90(display_frame).copy()
         show_surface = pygame.surfarray.make_surface(display_frame)
         screen.blit(show_surface, (0, 0))
+
+        if channel.should_show_calc():
+            draw_hud(screen, horiz_gaussian, vert_gaussian, 2)
         pygame.display.flip()
+        pygame.event.pump()
 
         if channel.should_save_subimage():
             utils.save_subimage(camera.name, capture.rgb)
@@ -132,9 +158,18 @@ def dispatch_run(screen: pygame.Surface, camera: Camera, channel: Channel) -> No
     if file is not None:
         file.close()
 
+def draw_hud(screen: pygame.Surface, horiz_gaussian: utils.Gaussian, vert_gaussian: utils.Gaussian, deviation_factor: float) -> None:
+    pygame.draw.circle(screen, (0, 255, 0), (horiz_gaussian.center, vert_gaussian.center), 5)
+    
+    x = horiz_gaussian.center - deviation_factor * horiz_gaussian.sigma
+    y = vert_gaussian.center - deviation_factor * vert_gaussian.sigma
+    width = horiz_gaussian.sigma * deviation_factor * 2
+    height = vert_gaussian.sigma * deviation_factor * 2
+    pygame.draw.rect(screen, (0, 255, 0), (x, y, width, height), 2)
+
 def sync_updates(channel: Channel, camera: Camera, processor: Processor) -> DisplayMode | None:
     with except_continue():
-        processor.updated_pipline(channel.recv_processor())
+        processor.updated_pipline(channel.recv_filters())
 
     with except_continue():
         camera.config = channel.recv_camera_config()

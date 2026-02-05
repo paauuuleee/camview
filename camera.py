@@ -78,12 +78,6 @@ class Camera:
         :raises PySpin.SpinnakerException: May fail to setup camera correctly.
         """
         with except_raise("Error during camera setup"):
-            self._cam.TLStream.StreamBufferHandlingMode.SetValue(PySpin.StreamBufferHandlingMode_NewestOnly)
-            self._cam.TLStream.StreamBufferCountMode.SetValue(PySpin.StreamBufferCountMode_Manual)
-            self._cam.TLStream.StreamBufferCountManual.SetValue(3)
-            self._cam.GevSCPSPacketSize.SetValue(9000)
-            self._cam.AcquisitionMode.SetValue(PySpin.AcquisitionMode_Continuous)
-
             self._cam.ChunkModeActive.SetValue(True)
             self._cam.ChunkSelector.SetValue(PySpin.ChunkSelector_FrameID)
             self._cam.ChunkEnable.SetValue(True)
@@ -92,8 +86,6 @@ class Camera:
             self._cam.ChunkSelector.SetValue(PySpin.ChunkSelector_ExposureTime)
             self._cam.ChunkEnable.SetValue(True)
 
-            self._cam.AcquisitionFrameRateEnable.SetValue(True)
-
             if auto_off:
                 self._cam.ExposureAuto.SetValue(PySpin.ExposureAuto_Off)
                 self._cam.GainAuto.SetValue(PySpin.GainAuto_Off)
@@ -101,6 +93,11 @@ class Camera:
                 if self._cam.BalanceWhiteAuto.GetAccessMode() == PySpin.RW:
                     self._cam.BalanceWhiteAuto.SetValue(PySpin.BalanceWhiteAuto_Off)
 
+            self._cam.TLStream.StreamBufferHandlingMode.SetValue(PySpin.StreamBufferHandlingMode_NewestOnly)
+            self._cam.AcquisitionMode.SetValue(PySpin.AcquisitionMode_Continuous)
+
+            # self._cam.ReverseX.SetValue(True)
+            
         self.update_config()
         
     def update_config(self) -> None:
@@ -160,7 +157,7 @@ class Camera:
                 self._cam.Gamma.SetValue(config.gamma)
         
         if config.frame_rate is not None:
-            frame_rate = self._cam.AcquisitionFrameRate.GetMax()
+            frame_rate = self._cam.AcquisitionFrameRate.GetMax() * 0.9
             if config.frame_rate < frame_rate: 
                 frame_rate = config.frame_rate
             with except_continue():
