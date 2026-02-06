@@ -88,6 +88,9 @@ class Channel:
     def show_calculation(self) -> None:
         self._sig_show_calc.set()
 
+    def stop_show_calculation(self) -> None:
+        self._sig_show_calc.clear()
+
     def should_show_calc(self) -> bool:
         return self._sig_show_calc.is_set()
 
@@ -149,6 +152,6 @@ def except_process(err_msg: str, channel: Channel):
     try:
         yield
     except Exception:
-        print(err_msg)
+        # print(err_msg)
         channel.exit_msg = ExitMsg(False, err_msg)
         raise

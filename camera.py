@@ -12,9 +12,9 @@ class CameraConfig:
     height: int | None = None
     offset_x: int | None = None
     offset_y: int | None = None
-    frame_rate: int | None = None
+    frame_rate: float | None = None
     adc_bit_depth: Any | None = None
-    exposure_time: int | None = None
+    exposure_time: float | None = None
     gain: float | None = None
     gamma: float | None = None
 
@@ -35,6 +35,11 @@ class StreamMode:
     """
     Stream mode configuration for Unix-like machines including Darwin (macos) utilizing Unix domain sockets.
     """
+
+class CameraSetup:
+    NO_CONFIG = 0
+    AUTO_OFF = 1
+    AUTO_ON = 2
 
 class Camera:
     def __init__(self, name: str, cam: PySpin.CameraPtr):
@@ -70,7 +75,7 @@ class Camera:
 
         return cls(name, cam)
 
-    def setup(self, auto_off: bool) -> None:
+    def setup(self, setup: CameraSetup) -> None:
         """
         Sets up the pysical camera with additional device configuartion such as the image acquisition mode. **WORK IN PROGRESS!**
         
@@ -86,17 +91,22 @@ class Camera:
             self._cam.ChunkSelector.SetValue(PySpin.ChunkSelector_ExposureTime)
             self._cam.ChunkEnable.SetValue(True)
 
-            if auto_off:
-                self._cam.ExposureAuto.SetValue(PySpin.ExposureAuto_Off)
-                self._cam.GainAuto.SetValue(PySpin.GainAuto_Off)
-                self._cam.GammaEnable.SetValue(True)
-                if self._cam.BalanceWhiteAuto.GetAccessMode() == PySpin.RW:
-                    self._cam.BalanceWhiteAuto.SetValue(PySpin.BalanceWhiteAuto_Off)
+            match setup:
+                case CameraSetup.AUTO_OFF:
+                    self._cam.ExposureAuto.SetValue(PySpin.ExposureAuto_Off)
+                    self._cam.GainAuto.SetValue(PySpin.GainAuto_Off)
+                    self._cam.GammaEnable.SetValue(True)
+                    if self._cam.BalanceWhiteAuto.GetAccessMode() == PySpin.RW:
+                        self._cam.BalanceWhiteAuto.SetValue(PySpin.BalanceWhiteAuto_Off)
+                case CameraSetup.AUTO_ON:
+                    self._cam.ExposureAuto.SetValue(PySpin.ExposureAuto_Continuous)
+                    self._cam.GainAuto.SetValue(PySpin.GainAuto_Continuous)
+                    self._cam.GammaEnable.SetValue(False)
+                    if self._cam.BalanceWhiteAuto.GetAccessMode() == PySpin.RW:
+                        self._cam.BalanceWhiteAuto.SetValue(PySpin.BalanceWhiteAuto_Continuous)
 
             self._cam.TLStream.StreamBufferHandlingMode.SetValue(PySpin.StreamBufferHandlingMode_NewestOnly)
             self._cam.AcquisitionMode.SetValue(PySpin.AcquisitionMode_Continuous)
-
-            # self._cam.ReverseX.SetValue(True)
             
         self.update_config()
         
@@ -124,12 +134,16 @@ class Camera:
     @config.setter
     def config(self, config: CameraConfig) -> None:
         if not self._cam.IsStreaming():
-            if config.height is not None:
-                with except_continue():
-                    self._cam.Width.SetValue(config.width)
-            
             if config.width is not None:
                 with except_continue():
+                    width = self._cam.WidthMax.GetValue()
+                    if width > config.width: width = config.width
+                    self._cam.Width.SetValue(width)
+            
+            if config.height is not None:
+                with except_continue():
+                    height = self._cam.HeightMax.GetValue()
+                    if height > config.height: height = config.height
                     self._cam.Height.SetValue(config.height)
             
             if config.adc_bit_depth is not None:

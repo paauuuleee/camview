@@ -17,24 +17,33 @@ class HardwareTimer:
         self._epoch_count = epoch_count
         self._frame_count = -1
         self._epoch_start_time = 0
+        self._fps = 0.0
 
     @classmethod
     def create(cls, epoch_count: int, epoch_callback: Callable[[float], None] | None = None) -> HardwareTimer:
         return cls(epoch_count, epoch_callback)
 
-    def frame(self, timestamp: int) -> None:
+    def frame(self, timestamp: int) -> bool:
         if self._frame_count == -1:
             self._epoch_start_time = timestamp
             self._frame_count = 0
-            return
+            return False
         
         self._frame_count += 1
         if self._frame_count == self._epoch_count:
             time_diff = timestamp - self._epoch_start_time
             frame_rate = self._epoch_count / (time_diff * 1e-9)
-            self._epoch_callback(frame_rate)
+            self._fps = frame_rate
+            if self._epoch_callback is not None:
+                self._epoch_callback(frame_rate)
             self._epoch_start_time = timestamp
             self._frame_count = 0
+            return True
+        return False
+
+    @property
+    def frame_rate(self) -> float:
+        return self._fps
 
     def reset(self) -> None:
         self._epoch_count = -1

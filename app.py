@@ -1,49 +1,25 @@
 from __future__ import annotations
 
-from context import Context
+import ioc
+from ioc import CameraDriver
 
-prefix = 'TARGET'
-
-pvdb = {
-    'DISPATCH:PIPELINE': { 'type': 'str', 'value': '' },
-    'DISPATCH:EXPOSURE_TIME': { 'type': 'float', 'value': -1.0 },
-    'DISPATCH:FRAME_RATE': { 'type': 'float', 'value': -1.0 },
-    'DISPATCH:GAIN': { 'type': 'float', 'value': -1.0 },
-    'DISPATCH:GAMMA': { 'type': 'float', 'value': -1.0 },
-    'DISPATCH:CONFIG': { 'type': 'enum', 'enums': ['AUTO', 'NO_CONFIG', 'USE_CONFIG'] },
-    'DISPATCH:RUNNING': { 'type': 'int', 'value': -1 },
-    'DISPATCH:RELOAD_CONFIG': { 'type': 'int', 'value': -1 },
-    'DISPATCH:STATUS': { 'type': 'str', 'value': 'IDLE' },
-
-    'CONFIG:WIDTH': { 'type': 'int', 'value': 1000 },
-    'CONFIG:HEIGHT': { 'type': 'int', 'value': 800 },
-    'CONFIG:OFFSET_X': { 'type': 'int', 'value': 0 },
-    'CONFIG:OFFSET_Y': { 'type': 'int', 'value': 0 },
-    'CONFIG:FRAME_RATE': { 'type': 'int', 'value': 270 },
-    'CONFIG:EXPOSURE_TIME': { 'type': 'int', 'value': 3000 },
-    'CONFIG:ADC_BIT_DEPTH': { 'type': 'enum', 'enums': ['8bit', '10bit', '12bit'] },
-    'CONFIG:GAIN': { 'type': 'float', 'value': 0.0 },
-    'CONFIG:GAMMA': { 'type': 'float', 'value': 0.0 }
-}
-
+from pcaspy import SimpleServer
+import json
 
 class App:
-    def __init__(self, context: Context, connected: list[str]):
-        self._context = context
-        self._connected = connected
+    def __init__(self, cam_names: list[str]):
+        self._server = SimpleServer()
+        self._drivers = map[str, CameraDriver]
+        for cam_name in cam_names:
+            self._server.createPV(f"{cam_name}:", ioc.pvdb)
+            self._drivers[cam_name] = CameraDriver(cam_name)
 
     @classmethod
     def init(cls) -> App:
-        context = Context.create()()
-        connected = context.get_connected()
-        return cls(context, connected)
-        
-    def search_connected(self, read_config: bool = True) -> None:
-        self._context.search_cams(read_config)
-        self._connected = self._context.get_connected()
+        with open("./config/camera_map.json", "r") as file:
+            cam_names = json.load(file).keys()
+        return cls(cam_names)
 
     def run(self) -> None:
-        self.search_connected(read_config=True)
-        
-    def quit(self) -> None:
-        self._context.release()
+        while True:
+            self._server.process(0.5)
